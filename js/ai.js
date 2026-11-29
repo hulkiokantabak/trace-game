@@ -2,27 +2,8 @@
  * ai.js — Model-agnostic AI adapter for Living Conversations
  * Inactive by default. Player provides their own API key to enable.
  *
- * SECURITY NOTE — API key storage:
- * The player's API key is stored in localStorage as plaintext (trace_ai_config).
- * This is a deliberate trade-off: the game runs as a static site with no server,
- * so there is no server-side vault or session token available. The key never leaves
- * the browser except when sent to the chosen AI provider's API endpoint.
- *
- * Risks the player should understand:
- *   - Any JavaScript running on the same origin can read localStorage.
- *   - Browser extensions with host permissions can read it.
- *   - Physical access to the machine exposes it via DevTools.
- *   - XSS on this page would expose the key (mitigated by CSP + escaping).
- *
- * The UI tells the player "it stays in your browser" — this is accurate but not
- * the same as "it is encrypted." A future improvement could use the Web Crypto API
- * to encrypt the key with a player-chosen passphrase.
- *
- * SECURITY NOTE — Gemini provider:
- * The Gemini API requires the API key in the URL query string, which means it may
- * appear in browser history, server logs (if proxied), and network inspector. A
- * console.warn is emitted when Gemini is configured. All other providers send the
- * key in request headers only.
+ * The selected provider receives the API key and the text needed to generate
+ * dialogue. Credentials are kept in memory for the life of this page only.
  */
 const AI = (() => {
   const PROVIDERS = {
@@ -79,11 +60,11 @@ const AI = (() => {
     gemini: {
       name: 'Gemini',
       endpoint: 'https://generativelanguage.googleapis.com/v1beta/models/',
-      models: ['gemini-2.0-flash'],
+      models: ['gemini-3.5-flash-lite'],
       buildRequest(model, systemPrompt, messages, maxTokens) {
         return {
-          url: this.endpoint + model + ':generateContent?key=' + _apiKey,
-          headers: { 'Content-Type': 'application/json' },
+          url: this.endpoint + encodeURIComponent(model) + ':generateContent',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': _apiKey },
           body: JSON.stringify({
             system_instruction: { parts: [{ text: systemPrompt }] },
             contents: messages.map(m => ({
@@ -155,52 +136,22 @@ const AI = (() => {
 
   const STORAGE_KEY = 'trace_ai_config';
 
-  // --- Init: load saved config ---
-  function init() {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const cfg = JSON.parse(saved);
-        // Security: validate provider key against known providers to prevent
-        // crafted localStorage data from reaching unexpected code paths.
-        if (cfg.provider && cfg.apiKey && PROVIDERS[cfg.provider]) {
-          _provider = cfg.provider;
-          // Security: validate model is in the provider's allowed list
-          const validModels = PROVIDERS[cfg.provider].models;
-          _model = (cfg.model && validModels.includes(cfg.model)) ? cfg.model : validModels[0];
-          _apiKey = typeof cfg.apiKey === 'string' ? cfg.apiKey : '';
-          _enabled = !!_apiKey;
-        }
-      }
-    } catch (e) {
-      console.warn('AI config load failed:', e);
-    }
+  // Remove the credential stored by older releases without ever reading it.
+  function clearLegacyConfig() {
+    try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
   }
 
-  // --- Config ---
   function configure(provider, model, apiKey) {
-    if (!PROVIDERS[provider]) return false;
-    if (!apiKey || typeof apiKey !== 'string' || !apiKey.trim()) return false;
-    // Security: Gemini sends the API key in the URL query string, which means it
-    // appears in browser history, network logs, and any proxy/CDN between the
-    // player and Google's API. All other providers use Authorization headers.
-    if (provider === 'gemini') {
-      console.warn(
-        '[Trace AI] Gemini sends the API key in the URL query string. ' +
-        'This means it may appear in your browser history, network inspector, ' +
-        'and any intermediary proxy logs. Consider using Claude, OpenAI, or ' +
-        'OpenRouter if this concerns you.'
-      );
-    }
+    if (!Object.hasOwn(PROVIDERS, provider)) return false;
+    const validModels = PROVIDERS[provider].models;
+    const selectedModel = model || validModels[0];
+    if (!validModels.includes(selectedModel)) return false;
+    const key = typeof apiKey === 'string' ? apiKey.trim() : '';
+    if (provider !== 'ollama' && !key) return false;
     _provider = provider;
-    _model = model || PROVIDERS[provider].models[0];
-    _apiKey = apiKey;
+    _model = selectedModel;
+    _apiKey = provider === 'ollama' ? null : key;
     _enabled = true;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ provider: _provider, model: _model, apiKey: _apiKey }));
-    } catch (e) {
-      console.warn('AI config save failed:', e);
-    }
     return true;
   }
 
@@ -209,11 +160,12 @@ const AI = (() => {
     _provider = null;
     _model = null;
     _apiKey = null;
-    localStorage.removeItem(STORAGE_KEY);
+    clearLegacyConfig();
   }
 
-  function isEnabled() { return _enabled && !!_apiKey; }
+  function isEnabled() { return _enabled; }
   function getProvider() { return _provider; }
+  function getModel() { return _model; }
   function getProviders() {
     return Object.entries(PROVIDERS).map(([key, p]) => ({
       key, name: p.name, models: p.models
@@ -451,6 +403,7 @@ Respond with ONLY the dialogue line. No quotes, no attribution, no stage directi
         method: 'POST',
         headers: req.headers,
         body: req.body,
+        redirect: 'error',
         signal: controller.signal
       });
       clearTimeout(timeout);
@@ -506,6 +459,7 @@ Respond with ONLY the dialogue line. No quotes, no attribution, no stage directi
         method: 'POST',
         headers: req.headers,
         body: req.body,
+        redirect: 'error',
         signal: controller.signal
       });
       clearTimeout(timeout);
@@ -525,14 +479,14 @@ Respond with ONLY the dialogue line. No quotes, no attribution, no stage directi
         console.warn('AI request timed out');
         return { ok: false, error: 'Request timed out' };
       }
-      return { ok: false, error: e.message };
+      return { ok: false, error: 'Unable to reach the selected provider' };
     }
   }
 
-  init();
+  clearLegacyConfig();
 
   return {
-    isEnabled, getProvider, getProviders,
+    isEnabled, getProvider, getModel, getProviders,
     configure, disable, testConnection,
     chat, buildNpcPrompt, PROVIDERS
   };

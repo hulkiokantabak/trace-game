@@ -40,3 +40,7 @@ Starting a new development session? Download these two files and load them befor
 
 - **[trace-resume skill](.claude/skills/trace-resume/SKILL.md)** — current build state, recent changes, undocumented decisions, schema extensions, known gaps, and the genesis prompt
 - **[HANDOFF.md](HANDOFF.md)** — full design context, architecture, locked decisions, build milestones
+
+### Optional Living Conversations
+
+Scripted play needs no key. If you enable Living Conversations, Trace sends relevant game dialogue and context to the selected provider. Provider credentials are not saved: enter a restricted key again after each page reload. Older saved credentials are cleared when the game loads. Local Ollama does not require an API key.

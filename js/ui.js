@@ -1243,8 +1243,8 @@ const UI = (() => {
     let html = '<div class="notebook"><p class="notebook-title">Living Conversations</p>';
     html += '<div class="notebook-content">';
 
-    html += '<p class="journal-stat" style="margin-bottom:0.6rem;">NPCs can speak with their own voice using an AI provider. You supply the key. It never leaves your browser.</p>';
-    html += '<p class="journal-stat" style="margin-bottom:1rem;color:#8a6a4a;">It is stored unencrypted in this browser. Anyone with access to this device, or a browser extension, could read it. Use a key with a low spending limit, and remove it when you\'re done.</p>';
+    html += '<p class="journal-stat" style="margin-bottom:0.6rem;">Living Conversations is optional. When enabled, dialogue text and relevant game context are sent to the selected provider. For local Ollama, requests go only to this device.</p>';
+    html += '<p class="journal-stat" style="margin-bottom:1rem;color:#8a6a4a;">Your key is sent to the selected provider, and is not saved by Trace. Enter it again after a reload. Use a restricted key with a low spending limit. Ollama needs no key.</p>';
 
     // Provider select
     html += '<div class="notebook-entry">';
@@ -1262,7 +1262,7 @@ const UI = (() => {
     html += '<select id="ai-model" style="background:#1a1a20;border:1px solid rgba(200,180,140,0.12);color:#c8b8a0;font-family:\'Courier New\',monospace;font-size:16px;padding:0.4rem;width:100%;margin-top:0.4rem;">';
     const firstProvider = providers.find(p => p.key === currentProvider) || providers[0];
     for (const m of firstProvider.models) {
-      html += '<option value="' + esc(m) + '">' + esc(m) + '</option>';
+      html += '<option value="' + esc(m) + '"' + (m === AI.getModel() ? ' selected' : '') + '>' + esc(m) + '</option>';
     }
     html += '</select>';
     html += '</div>';
@@ -1270,19 +1270,19 @@ const UI = (() => {
     // API key
     html += '<div class="notebook-entry">';
     html += '<p class="notebook-npc-name">API Key</p>';
-    html += '<input id="ai-key" type="password" placeholder="paste your key" style="background:#1a1a20;border:1px solid rgba(200,180,140,0.12);color:#c8b8a0;font-family:\'Courier New\',monospace;font-size:16px;padding:0.4rem;width:100%;margin-top:0.4rem;">';
+    html += '<input id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="paste your key" style="background:#1a1a20;border:1px solid rgba(200,180,140,0.12);color:#c8b8a0;font-family:\'Courier New\',monospace;font-size:16px;padding:0.4rem;width:100%;margin-top:0.4rem;">';
     html += '</div>';
 
     // Status
     html += '<div class="notebook-entry" id="ai-status">';
     if (enabled) {
-      html += '<p class="journal-stat" style="color:#6a8a6a;">Connected</p>';
+      html += '<p class="journal-stat" style="color:#6a8a6a;">Enabled for this page</p>';
     }
     html += '</div>';
 
     // Buttons
     html += '<div style="display:flex;gap:0.5rem;margin-top:0.8rem;">';
-    html += '<button class="notebook-btn" id="ai-save">Save</button>';
+    html += '<button class="notebook-btn" id="ai-save">Enable for this page</button>';
     html += '<button class="notebook-btn" id="ai-test">Test</button>';
     if (enabled) {
       html += '<button class="notebook-btn" id="ai-disable" style="color:#8a4a4a;">Disable</button>';
@@ -1295,37 +1295,48 @@ const UI = (() => {
 
     panel.innerHTML = html;
 
-    // Update models when provider changes
     const providerSel = document.getElementById('ai-provider');
     const modelSel = document.getElementById('ai-model');
+    const keyInput = document.getElementById('ai-key');
+    const status = document.getElementById('ai-status');
+    function syncKeyField() {
+      keyInput.disabled = providerSel.value === 'ollama';
+      if (keyInput.disabled) keyInput.value = '';
+    }
+    syncKeyField();
     providerSel.addEventListener('change', () => {
       const prov = providers.find(p => p.key === providerSel.value);
       if (prov) {
         modelSel.innerHTML = prov.models.map(m => '<option value="' + esc(m) + '">' + esc(m) + '</option>').join('');
       }
+      keyInput.value = '';
+      syncKeyField();
     });
 
-    // Save
+    function enableSelected() {
+      const key = keyInput.value.trim();
+      const alreadySelected = AI.isEnabled() && providerSel.value === AI.getProvider() && modelSel.value === AI.getModel();
+      const ok = (!key && alreadySelected) || AI.configure(providerSel.value, modelSel.value, key);
+      if (ok) keyInput.value = '';
+      return ok;
+    }
+
     document.getElementById('ai-save').addEventListener('click', () => {
-      const key = document.getElementById('ai-key').value.trim();
-      if (!key) return;
-      const ok = AI.configure(providerSel.value, modelSel.value, key);
-      const status = document.getElementById('ai-status');
-      status.innerHTML = ok
-        ? '<p class="journal-stat" style="color:#6a8a6a;">Saved</p>'
-        : '<p class="journal-stat" style="color:#8a4a4a;">Invalid provider</p>';
+      if (enableSelected()) showAiSettings();
+      else status.textContent = 'Enter a key for the selected provider.';
     });
 
-    // Test
     document.getElementById('ai-test').addEventListener('click', async () => {
-      const key = document.getElementById('ai-key').value.trim();
-      if (key) AI.configure(providerSel.value, modelSel.value, key);
-      const status = document.getElementById('ai-status');
-      status.innerHTML = '<p class="journal-stat">Testing...</p>';
+      if (!enableSelected()) {
+        status.textContent = 'Enter a key for the selected provider.';
+        return;
+      }
+      status.textContent = 'Testing…';
       const result = await AI.testConnection();
-      status.innerHTML = result.ok
-        ? '<p class="journal-stat" style="color:#6a8a6a;">Connected</p>'
-        : '<p class="journal-stat" style="color:#8a4a4a;">' + esc(result.error || 'Failed') + '</p>';
+      if (!status.isConnected) return;
+      showAiSettings();
+      const currentStatus = document.getElementById('ai-status');
+      if (currentStatus) currentStatus.textContent = result.ok ? 'Connected' : (result.error || 'Connection failed');
     });
 
     // Disable
