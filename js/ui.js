@@ -9,6 +9,7 @@ const UI = (() => {
   let _viewId = 0;
   let _aiSettingsReturnTo = null;
   let _typewriterTimer = null;
+  let _returnToSceneDetail = null;
 
   const AMBIENT_TEXTS = {
     chain_clink: 'A chain clinks against a mooring ring. Rhythmic.',
@@ -117,6 +118,7 @@ const UI = (() => {
   // --- Title Screen ---
 
   function showTitle(hasSave) {
+    _returnToSceneDetail = null;
     Engine.setState('title');
     Engine.setTimePeriod('evening');
     if (!titleScreen.isConnected) panel.replaceChildren(titleScreen);
@@ -239,7 +241,7 @@ const UI = (() => {
           const generic = ['You return to Limehouse.', 'Back. The canal is still there.', 'London, again. Yours, still.'];
           greeting = generic[Math.floor(Math.random() * generic.length)];
         }
-        showWalkingThought(greeting, () => showLocation());
+        showWalkingThought(greeting, () => showLocation({ focusLocation: true }));
       }, 2000);
     } else {
       // New game: title → character creation
@@ -266,8 +268,8 @@ const UI = (() => {
       '</div>';
 
     const next = panel.querySelector('.creation-continue-btn');
-    next.addEventListener('click', () => {
-      showTraitObjects();
+    next.addEventListener('click', (event) => {
+      showTraitObjects(event.detail === 0);
     });
     next.focus({ preventScroll: true });
   }
@@ -284,7 +286,7 @@ const UI = (() => {
   }
 
   // Trait objects on the flat table — player taps canvas to choose
-  function showTraitObjects() {
+  function showTraitObjects(focusChoice) {
     // Table in sceneFlat is drawn at x:120, y:100, w:55, h:32
     // Objects spread across the table surface
     // Objects are drawn by _drawTraitObject() in engine.js — hitboxes match those shapes
@@ -298,12 +300,16 @@ const UI = (() => {
 
     Engine.setTraitObjects(traitObjects);
 
-    // Show flat scene prompt — no buttons, player must tap the canvas
+    // Offer the same table objects through native controls and the canvas.
     panel.innerHTML =
       '<div class="creation-arrival">' +
         '<p class="creation-text">Your new flat. Evening light.</p>' +
         '<p class="creation-text creation-delay-1">Something on the table catches it.</p>' +
-      '</div>';
+      '</div>' +
+      '<details class="scene-controls"><summary>Choose a table object</summary>' +
+      '<div class="scene-options">' + traitObjects.map(obj =>
+        '<button class="scene-option" type="button">' + esc(obj.label) + '</button>'
+      ).join('') + '</div></details>';
 
     // Curated preview thoughts — the strongest from each trait
     const previewThoughts = {
@@ -323,15 +329,22 @@ const UI = (() => {
       shopkeeper: 'You remember what others forget. Objects hold their history.'
     };
 
-    // Listen for canvas taps to detect trait object selection
+    const chooseObject = (obj) => {
+      Engine.audio.playDiscovery();
+      showTraitConfirm(obj.trait, previewThoughts, traitDescs, obj.label);
+    };
+    panel.querySelectorAll('.scene-option').forEach((button, index) => {
+      button.addEventListener('click', () => chooseObject(traitObjects[index]));
+    });
+    if (focusChoice) panel.querySelector('.scene-controls summary').focus();
+
     Engine.onCanvasTap(function traitTapHandler(cx, cy) {
       if (Engine.getState() !== 'character_creation') return;
       for (const obj of traitObjects) {
         // Generous hitbox — 4px padding around each object
         if (cx >= obj.x - 4 && cx <= obj.x + obj.w + 4 &&
             cy >= obj.y - 4 && cy <= obj.y + obj.h + 4) {
-          Engine.audio.playDiscovery();
-          showTraitConfirm(obj.trait, previewThoughts, traitDescs, obj.label);
+          chooseObject(obj);
           return;
         }
       }
@@ -340,6 +353,7 @@ const UI = (() => {
 
   // Show trait confirmation after tapping an object on the table
   function showTraitConfirm(trait, previewThoughts, traitDescs, objectLabel) {
+    Engine.onCanvasTap(null);
     const traitName = trait.charAt(0).toUpperCase() + trait.slice(1);
     const desc = previewThoughts[trait] || 'London waits.';
     const traitDesc = traitDescs[trait] || 'You notice what others miss.';
@@ -357,10 +371,10 @@ const UI = (() => {
         '</div>' +
       '</div>';
 
-    panel.querySelector('.trait-confirm-btn').addEventListener('click', () => {
+    const begin = panel.querySelector('.trait-confirm-btn');
+    begin.addEventListener('click', () => {
       Engine.audio.playDiscovery();
       Engine.setTraitObjects(null);
-      Engine.onCanvasTap(null);
       State.set('trait', trait);
       Engine.setPlayerTrait(trait);
       State.set('createdAt', Date.now());
@@ -369,9 +383,10 @@ const UI = (() => {
       startGame();
     });
 
-    panel.querySelector('.trait-back-btn').addEventListener('click', () => {
-      showTraitObjects();
+    panel.querySelector('.trait-back-btn').addEventListener('click', (event) => {
+      showTraitObjects(event.detail === 0);
     });
+    begin.focus();
   }
 
   function startGame() {
@@ -382,7 +397,7 @@ const UI = (() => {
 
     // First walking thought
     showWalkingThought(Game.content.thoughts.first, () => {
-      showLocation();
+      showLocation({ focusLocation: true });
     });
   }
 
@@ -408,7 +423,7 @@ const UI = (() => {
 
   // --- Location View ---
 
-  function showLocation() {
+  function showLocation({ focusLocation = false } = {}) {
     const currentView = ++_viewId;
     const locId = State.get('location');
     const loc = Game.getLocation(locId);
@@ -459,7 +474,7 @@ const UI = (() => {
     (function _showLocationText() {
 
     const locNameClass = isFirstVisit ? 'location-name location-name-first' : 'location-name location-name-fade';
-    let html = '<p class="' + locNameClass + '">' + esc(loc.name) + '<span class="time-indicator">' + esc(period) + '</span></p>';
+    let html = '<p class="' + locNameClass + '" tabindex="-1">' + esc(loc.name) + '<span class="time-indicator">' + esc(period) + '</span></p>';
 
     // Post-discovery enrichment — location acknowledges what you've noticed
     const trait = State.get('trait');
@@ -647,6 +662,10 @@ const UI = (() => {
     // Ambient life, the Night Fox, and the Street Preacher are now selected above as part
     // of the single capped atmosphere slot, so they never stack on the permanent presence.
 
+    html += '<details class="scene-controls"><summary>Explore scene details</summary>' +
+      '<p>Tap or click the scene, or choose a position from the list. Open the list to browse. Select a detail to examine it.</p>' +
+      '<div class="scene-options"></div></details>';
+
     if (adjacent.length) {
       html += '<div class="nav-buttons">';
       for (const adj of adjacent) {
@@ -744,6 +763,10 @@ const UI = (() => {
       }, fragmentDelay);
     }
 
+    bindSceneControls(locId, _returnToSceneDetail);
+    if (focusLocation && !_returnToSceneDetail) panel.querySelector('.location-name').focus();
+    _returnToSceneDetail = null;
+
     // First discovery shimmer — teach the player to tap (flat, first time, zero discoveries)
     if (locId === 'flat' && (State.get('discoveries') || []).length === 0) {
       const loc_ = Game.getLocation('flat');
@@ -754,22 +777,13 @@ const UI = (() => {
 
     // Canvas tap → discovery (new) or memory (already found)
     Engine.onCanvasTap((cx, cy) => {
-      const detail = Game.checkDetailAt(cx, cy);
+      if (State.get('location') !== locId) return;
+      const detail = Game.checkDetailAt(cx, cy) || Game.checkDiscoveredDetailAt(cx, cy);
       if (detail) {
-        const isNew = Game.discoverDetail(detail);
-        if (isNew) {
-          Engine.audio.playDiscovery();
-          showDiscovery(detail);
-        }
+        noticeDetail(detail);
       } else {
-        // Check if tapping a previously discovered detail
-        const remembered = Game.checkDiscoveredDetailAt(cx, cy);
-        if (remembered) {
-          showRemembered(remembered);
-        } else {
-          // Empty tap — faint knock teaches that tapping is valid
-          Engine.audio.playEmptyTap();
-        }
+        // Empty tap — faint knock teaches that tapping is valid.
+        Engine.audio.playEmptyTap();
       }
     });
 
@@ -803,7 +817,9 @@ const UI = (() => {
 
     // Navigation
     panel.querySelectorAll('.nav-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', (event) => {
+        if (State.get('location') !== locId) return;
+        const focusLocation = event.detail === 0;
         const targetId = btn.dataset.loc;
         const result = Game.navigate(targetId);
         // Roll weather (persists across multiple navigations)
@@ -834,12 +850,12 @@ const UI = (() => {
           if (thought) {
             Engine.setWalkingThought(thought);
             // Wait for fade + thought (1.2s) + small buffer, then show location
-            setTimeout(() => showLocation(), 1400);
+            setTimeout(() => showLocation({ focusLocation }), 1400);
           } else {
-            showLocation();
+            showLocation({ focusLocation });
           }
         } else {
-          showLocation();
+          showLocation({ focusLocation });
         }
       });
     });
@@ -862,9 +878,71 @@ const UI = (() => {
     })(); // end _showLocationText
   }
 
+  function bindSceneControls(locId, returnDetail) {
+    const controls = panel.querySelector('.scene-controls');
+    const summary = controls.querySelector('summary');
+    const options = controls.querySelector('.scene-options');
+
+    function renderDetails() {
+      const details = Game.getSceneDetails();
+      const positions = {};
+      let returnButton;
+      options.replaceChildren();
+      for (const detail of details) {
+        const { x, y, w, h } = detail.hitbox;
+        const horizontal = Math.min(2, Math.floor((x + w / 2) * 3 / 320));
+        const vertical = Math.min(2, Math.floor((y + h / 2) * 3 / 180));
+        const position = ['Upper', 'Middle', 'Lower'][vertical] + ' ' + ['left', 'centre', 'right'][horizontal];
+        const button = document.createElement('button');
+        button.className = 'scene-option';
+        button.type = 'button';
+        if (State.isDiscovered(detail.id)) {
+          button.textContent = 'Revisit: ' + detail.description;
+        } else {
+          positions[position] = (positions[position] || 0) + 1;
+          button.textContent = position + ' — detail ' + positions[position];
+        }
+        button.addEventListener('click', () => {
+          if (State.get('location') !== locId) return;
+          if (!Game.getSceneDetails().includes(detail)) {
+            renderDetails();
+            summary.focus();
+            return;
+          }
+          _returnToSceneDetail = detail.id;
+          noticeDetail(detail, true);
+        });
+        options.append(button);
+        if (detail.id === returnDetail) returnButton = button;
+      }
+      if (!details.length) options.textContent = 'No details are available here right now.';
+      return returnButton ?? summary;
+    }
+
+    controls.addEventListener('toggle', () => {
+      if (!controls.isConnected) return;
+      if (!controls.open) options.replaceChildren();
+      else if (!options.hasChildNodes()) renderDetails();
+    });
+    if (returnDetail) {
+      controls.open = true;
+      renderDetails().focus();
+    }
+  }
+
+  function noticeDetail(detail, fromSceneControls = false) {
+    if (State.isDiscovered(detail.id)) {
+      showRemembered(detail, fromSceneControls);
+    } else if (Game.discoverDetail(detail)) {
+      Engine.audio.playDiscovery();
+      showDiscovery(detail, fromSceneControls);
+    }
+  }
+
   // --- Lore Fragment ---
 
   function showFragment(fragment) {
+    const focusStory = panel.querySelector('.scene-controls')?.contains(document.activeElement);
     Engine.onCanvasTap(null);
     Engine.audio.playFragmentSound ? Engine.audio.playFragmentSound() : Engine.audio.playInvestigation();
     Game.discoverFragment(fragment.id);
@@ -878,40 +956,43 @@ const UI = (() => {
     let html = '<p class="fragment-title">' + esc(fragment.title) + '</p>';
     html += '<p class="fragment-text">' + esc(fragment.text) + '</p>';
     // Ueda: XP notification removed — the fragment speaks for itself
-    html += '<button class="discovery-back-btn">...' + (_seenEllipsis ? '' : '<span class="ellipsis-hint">continue</span>') + '</button>';
+    html += '<button class="discovery-back-btn" aria-label="Continue">...' +
+      (_seenEllipsis ? '' : '<span class="ellipsis-hint">continue</span>') + '</button>';
 
     panel.innerHTML = html;
 
     const fragmentEl = panel.querySelector('.fragment-text');
-    if (fragmentEl) {
+    if (focusStory) {
+      fragmentEl.tabIndex = -1;
+      fragmentEl.focus();
+    } else if (fragmentEl) {
       typewriterReveal(fragmentEl, fragment.text, 40);
     }
 
     panel.querySelector('.discovery-back-btn').addEventListener('click', () => {
       _seenEllipsis = true;
-      showLocation();
+      showLocation({ focusLocation: focusStory });
     });
   }
 
   // --- Discovery ---
 
-  function showDiscovery(detail) {
+  function showDiscovery(detail, fromSceneControls) {
+    ++_viewId;
     Engine.onCanvasTap(null); // disable tap during discovery
-    const stats = State.get('stats');
-
     let html;
     const totalDisc = (State.get('discoveries') || []).length;
     if (totalDisc === 1) {
       // This is the very first discovery
       html = '<p class="discovery-text" style="color:#c8b8a0;">' + esc(detail.discovery_text) + '</p>';
       html += '<p class="npc-physical" style="color:#8a8a6a;font-style:italic;margin-top:0.8rem;">You notice what others walk past. This is what you do.</p>';
-      html += '<button class="discovery-back-btn">...' + (_seenEllipsis ? '' : '<span class="ellipsis-hint">continue</span>') + '</button>';
     } else {
       // Normal discovery
       html = '<p class="discovery-text">' + esc(detail.discovery_text) + '</p>';
       // Ueda: XP notification removed — the discovery is the reward
-      html += '<button class="discovery-back-btn">...' + (_seenEllipsis ? '' : '<span class="ellipsis-hint">continue</span>') + '</button>';
     }
+    html += '<button class="discovery-back-btn" aria-label="Continue">...' +
+      (_seenEllipsis ? '' : '<span class="ellipsis-hint">continue</span>') + '</button>';
 
     if (typeof Engine.flashDiscovery === 'function') {
       Engine.flashDiscovery(detail.hitbox, detail.discovery_text);
@@ -919,7 +1000,10 @@ const UI = (() => {
     panel.innerHTML = html;
 
     const discoveryEl = panel.querySelector('.discovery-text');
-    if (discoveryEl) {
+    if (fromSceneControls) {
+      discoveryEl.tabIndex = -1;
+      discoveryEl.focus();
+    } else {
       typewriterReveal(discoveryEl, detail.discovery_text, 45);
     }
 
@@ -931,11 +1015,17 @@ const UI = (() => {
 
   // --- Remembered Detail (re-tap) ---
 
-  function showRemembered(detail) {
+  function showRemembered(detail, fromSceneControls) {
+    ++_viewId;
     Engine.onCanvasTap(null);
     let html = '<p class="remembered-text">' + esc(detail.description) + '</p>';
-    html += '<button class="discovery-back-btn">...</button>';
+    html += '<button class="discovery-back-btn" aria-label="Continue">...</button>';
     panel.innerHTML = html;
+    if (fromSceneControls) {
+      const message = panel.querySelector('.remembered-text');
+      message.tabIndex = -1;
+      message.focus();
+    }
     panel.querySelector('.discovery-back-btn').addEventListener('click', () => showLocation());
   }
 
@@ -997,11 +1087,17 @@ const UI = (() => {
     if (step.id > 1 && ((State.get('stats') || {}).insight || 0) >= 6) {
       html += '<p class="inv-insight">Something beneath the surface here. You almost see it.</p>';
     }
-    html += '<button class="inv-continue-btn">...</button>';
+    html += '<button class="inv-continue-btn" aria-label="Continue">...</button>';
 
     panel.innerHTML = html;
 
-    panel.querySelector('.inv-continue-btn').addEventListener('click', () => {
+    const next = panel.querySelector('.inv-continue-btn');
+    if (_returnToSceneDetail) {
+      const message = panel.querySelector('.inv-step-text');
+      message.tabIndex = -1;
+      message.focus();
+    }
+    next.addEventListener('click', () => {
       showLocation();
     });
   }
@@ -1023,6 +1119,11 @@ const UI = (() => {
     panel.innerHTML = html;
 
     let _choiceRevealed = false;
+    if (_returnToSceneDetail) {
+      const prompt = panel.querySelector('.inv-choice-prompt');
+      prompt.tabIndex = -1;
+      prompt.focus();
+    }
     function _revealChoices() {
       if (_choiceRevealed) return;
       _choiceRevealed = true;
@@ -1064,11 +1165,17 @@ const UI = (() => {
 
     // Ueda: XP notification removed — the consequence text is the reward
 
-    html += '<button class="inv-continue-btn">...</button>';
+    html += '<button class="inv-continue-btn" aria-label="Continue">...</button>';
 
     panel.innerHTML = html;
 
-    panel.querySelector('.inv-continue-btn').addEventListener('click', () => {
+    const next = panel.querySelector('.inv-continue-btn');
+    if (_returnToSceneDetail) {
+      const message = panel.querySelector('.inv-consequence');
+      message.tabIndex = -1;
+      message.focus();
+    }
+    next.addEventListener('click', () => {
       const playerTrait = State.get('trait') || 'musician';
       // eventEndingsByTrait: { musician: 'M-END-2', photographer: 'P-END-2', ... }
       // Used when multiple traits share one choice but get different endings

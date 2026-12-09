@@ -344,41 +344,41 @@ const Game = (() => {
 
   // --- Noticing ---
 
-  function checkDetailAt(cx, cy) {
-    const locId = State.get('location');
-    const loc = content.locations[locId];
-    if (!loc || !loc.interactableDetails) return null;
-
+  function getSceneDetails() {
+    const details = content.locations[State.get('location')]?.interactableDetails || [];
     const trait = State.get('trait');
     const awareness = (State.get('stats') || {}).awareness || 0;
-
     const period = getTimePeriod();
+    const weather = getWeather();
+    const investigations = State.get('investigations') || {};
 
-    // Collect all details under the tap and return the smallest (most specific) hitbox, so
-    // a precise detail is never shadowed by a large whole-scene one that overlaps the point.
-    let best = null, bestArea = Infinity;
-    for (const detail of loc.interactableDetails) {
-      if (State.isDiscovered(detail.id)) continue;
-      if (detail.trait_required && detail.trait_required !== trait) continue;
-      if (detail.awareness_required > awareness) continue;
-      // Time-of-day gate
-      if (detail.timeOfDay && !detail.timeOfDay.includes(period)) continue;
-      // Weather gate
-      if (detail.weather && !detail.weather.includes(getWeather())) continue;
-      // Investigation gate
+    return details.filter(detail => {
+      if (State.isDiscovered(detail.id)) return true;
+      if (detail.trait_required && detail.trait_required !== trait) return false;
+      if (detail.awareness_required > awareness) return false;
+      if (detail.timeOfDay && !detail.timeOfDay.includes(period)) return false;
+      if (detail.weather && !detail.weather.includes(weather)) return false;
       if (detail.requires_investigation) {
-        const req = detail.requires_investigation;
-        const inv = State.getInvestigation(req.id);
-        if (inv.currentStep < req.minStep) continue;
+        const { id, minStep } = detail.requires_investigation;
+        if ((investigations[id]?.currentStep ?? 0) < minStep) return false;
       }
       // Deep discovery gate — only appears when all other freely-discoverable details
       // at this location are found. Investigation-gated details are excluded: they only
       // become tappable mid-investigation, so they must not block the deep detail.
       if (detail.requires_all_discovered) {
-        const otherDetails = loc.interactableDetails.filter(d => d.id !== detail.id && !d.requires_all_discovered && !d.requires_investigation);
+        const otherDetails = details.filter(d => d.id !== detail.id && !d.requires_all_discovered && !d.requires_investigation);
         const allOthersFound = otherDetails.every(d => State.isDiscovered(d.id));
-        if (!allOthersFound) continue;
+        if (!allOthersFound) return false;
       }
+      return true;
+    });
+  }
+
+  function checkDetailAt(cx, cy) {
+    // Prefer the smallest hitbox when scene details overlap.
+    let best = null, bestArea = Infinity;
+    for (const detail of getSceneDetails()) {
+      if (State.isDiscovered(detail.id)) continue;
       const h = detail.hitbox;
       if (cx >= h.x && cx <= h.x + h.w && cy >= h.y && cy <= h.y + h.h) {
         const area = h.w * h.h;
@@ -717,7 +717,7 @@ const Game = (() => {
     getTimePeriod, getTimePalette, getWeather, rollWeather, isForgettingActive,
     navigate, getLocation, getAdjacentLocations, isLocationAvailable,
     getNpcsAtLocation, getNpcStage, interactWithNpc,
-    checkDetailAt, discoverDetail, checkDiscoveredDetailAt,
+    getSceneDetails, checkDetailAt, discoverDetail, checkDiscoveredDetailAt,
     checkInvestigationTriggers, getActiveInvestigations, getInvestigationChoice, makeInvestigationChoice,
     checkFragmentAtLocation, discoverFragment,
     canLeaveLondon,
