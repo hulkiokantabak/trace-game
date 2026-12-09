@@ -100,6 +100,21 @@ html, body {
 
 /* --- Title Screen --- */
 
+#title-screen {
+  width: min(100%, 32rem);
+  text-align: center;
+  color: #c8b8a0;
+  overflow-wrap: anywhere;
+}
+
+#trace-title { font-size: 1.35rem; font-weight: 400; letter-spacing: 0.2em; }
+.trace-premise, .trace-help p { margin: 0.5rem auto; font-size: 0.9rem; line-height: 1.5; }
+.title-actions { display: flex; justify-content: center; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.9rem; }
+#trace-load-status:not(:empty) { margin-top: 0.5rem; font-size: 0.85rem; }
+.trace-help { margin-top: 0.25rem; }
+.trace-help summary { cursor: pointer; width: fit-content; margin: 0 auto; min-height: 44px; padding: 0.7rem 0.5rem; }
+#title-screen :focus-visible { outline: 2px solid #e8d8c0; outline-offset: 3px; }
+
 #begin-btn {
   background: none;
   border: 1px solid rgba(200, 180, 140, 0.18);
@@ -132,7 +147,7 @@ html, body {
 .title-settings {
   background: none;
   border: none;
-  color: #4a4038;
+  color: #b3a48e;
   font-family: 'Courier New', Courier, monospace;
   font-size: 0.72rem;
   cursor: pointer;
@@ -140,13 +155,13 @@ html, body {
   text-transform: lowercase;
   padding: 0.5rem 1rem;
   min-height: 44px;
-  margin-top: 1.2rem;
+  margin-top: 0;
   transition: color 0.3s ease;
 }
 
 @media (hover: hover) {
   .title-settings:hover {
-    color: #8a7a60;
+    color: #e8d8c0;
   }
 }
 

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="mobile-web-app-capable" content="yes">
@@ -14,41 +14,62 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <title>Trace</title>
-  <link rel="stylesheet" href="css/game.css">
+  <title>Trace | A narrative exploration game in East London</title>
+  <meta name="description" content="Trace is a solo browser game set in East London. Explore pixel-art Limehouse, notice overlooked details and follow the stories you uncover.">
+  <link rel="canonical" href="https://hulkiokantabak.github.io/trace-game/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Trace | A narrative exploration game in East London">
+  <meta property="og:description" content="You’ve moved to Limehouse. Explore pixel-art East London and notice what others walk past.">
+  <meta property="og:url" content="https://hulkiokantabak.github.io/trace-game/">
+  <link rel="stylesheet" href="css/game.css?v=entry">
 </head>
 <body>
-  <div id="game-container">
+  <main id="game-container">
     <div id="canvas-container">
       <canvas id="game-canvas" width="320" height="180"></canvas>
     </div>
-    <div id="text-panel"></div>
-  </div>
+    <div id="text-panel">
+      <section id="title-screen" aria-labelledby="trace-title">
+        <h1 id="trace-title">Trace</h1>
+        <p class="trace-premise">You’ve moved to Limehouse. Explore pixel-art East London, notice details others walk past, and follow the stories you uncover.</p>
+        <div class="title-actions">
+          <button id="begin-btn" disabled>Begin</button>
+          <button id="title-settings-btn" class="title-settings" disabled>Settings</button>
+        </div>
+        <p id="trace-load-status" role="status"></p>
+        <button id="trace-retry" class="title-settings" type="button" hidden>Retry loading</button>
+        <details class="trace-help">
+          <summary>About &amp; how to play</summary>
+          <p>Trace is a solo narrative exploration game. Tap or click details in the scene to see what you notice. Use the on-screen choices to move, talk and investigate.</p>
+          <p>Begin starts a new story. Continue returns to the saved story in this browser. Settings lets you configure optional Living Conversations. You can play the scripted story without a key.</p>
+        </details>
+        <noscript><p class="trace-premise">Enable JavaScript to play Trace in your browser.</p></noscript>
+      </section>
+    </div>
+  </main>
   <script src="js/engine.js"></script>
   <script src="js/state.js"></script>
   <script src="js/game.js"></script>
   <script src="js/ai.js"></script>
-  <script src="js/ui.js"></script>
+  <script src="js/ui.js?v=entry"></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
-      Engine.init(document.getElementById('game-canvas'));
+      const status = document.getElementById('trace-load-status');
+      status.textContent = 'Loading the game…';
       try {
+        Engine.init(document.getElementById('game-canvas'));
         await Game.init();
+        UI.init(document.getElementById('text-panel'));
+        Engine.start();
       } catch (e) {
         console.error('Game init failed:', e);
-        // Security: escape e.message to prevent XSS — error text could contain
-        // attacker-controlled content (e.g. from a malicious JSON URL or file path).
-        const _esc = s => (typeof s !== 'string' ? '' : s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'));
-        document.getElementById('text-panel').innerHTML =
-          '<p style="color:#c8b8a0;font-family:monospace;text-align:center;padding:2rem;">' +
-          'Could not load game data.<br><br>' +
-          '<span style="color:#8a7a60;font-size:0.8rem;">' + _esc(e.message || 'Unknown error') + '</span><br><br>' +
-          '<button onclick="location.reload()" style="background:none;border:1px solid rgba(200,180,140,0.2);color:#c8b8a0;padding:0.5rem 1.5rem;font-family:monospace;cursor:pointer;min-height:44px;">Retry</button>' +
-          '</p>';
-        return;
+        document.getElementById('begin-btn').disabled = true;
+        document.getElementById('title-settings-btn').disabled = true;
+        status.textContent = 'Trace could not load. Retry to reload the game.';
+        const retry = document.getElementById('trace-retry');
+        retry.hidden = false;
+        retry.addEventListener('click', () => location.reload(), { once: true });
       }
-      UI.init(document.getElementById('text-panel'));
-      Engine.start();
     });
   </script>
   <script data-goatcounter="https://hulkiokantabak.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>

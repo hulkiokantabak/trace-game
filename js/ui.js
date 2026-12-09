@@ -4,6 +4,7 @@
  */
 const UI = (() => {
   let panel;
+  let titleScreen;
   let _seenEllipsis = false;
   let _viewId = 0;
   let _aiSettingsReturnTo = null;
@@ -105,6 +106,7 @@ const UI = (() => {
 
   function init(el) {
     panel = el;
+    titleScreen = document.getElementById('title-screen');
     if (State.hasSave() && State.load()) {
       showTitle(true);
     } else {
@@ -117,11 +119,15 @@ const UI = (() => {
   function showTitle(hasSave) {
     Engine.setState('title');
     Engine.setTimePeriod('evening');
-    let html = '<button id="begin-btn">' + (hasSave ? 'Continue' : 'Begin') + '</button>';
-    html += '<button id="title-settings-btn" class="title-settings">Settings</button>';
-    panel.innerHTML = html;
-    document.getElementById('begin-btn').addEventListener('click', () => onBegin(hasSave));
-    document.getElementById('title-settings-btn').addEventListener('click', () => showTitleSettings(hasSave));
+    if (!titleScreen.isConnected) panel.replaceChildren(titleScreen);
+    const begin = titleScreen.querySelector('#begin-btn');
+    begin.textContent = hasSave ? 'Continue' : 'Begin';
+    begin.disabled = false;
+    begin.onclick = () => onBegin(hasSave);
+    const settings = titleScreen.querySelector('#title-settings-btn');
+    settings.disabled = false;
+    settings.onclick = () => showTitleSettings(hasSave);
+    titleScreen.querySelector('#trace-load-status').textContent = '';
   }
 
   function showTitleSettings(hasSave) {
@@ -133,7 +139,7 @@ const UI = (() => {
     // AI Configuration
     html += '<div class="notebook-entry settings-section">';
     html += '<p class="notebook-npc-name">Living Conversations</p>';
-    html += '<p class="journal-stat">Connect an AI provider to give NPCs living voices. You supply the API key — it stays in your browser.</p>';
+    html += '<p class="journal-stat">Living Conversations is optional. Trace sends relevant dialogue and context to your selected provider. The key is kept in memory for this page session and sent to that provider when needed.</p>';
     if (typeof AI !== 'undefined' && AI.isEnabled()) {
       html += '<p class="settings-status settings-on">Connected</p>';
     } else {
@@ -162,7 +168,12 @@ const UI = (() => {
       // Reuse AI settings page but return to title settings
       showAiSettingsFrom('title', hasSave);
     });
-    document.getElementById('title-settings-back').addEventListener('click', () => showTitle(hasSave));
+    const back = document.getElementById('title-settings-back');
+    back.addEventListener('click', () => {
+      showTitle(hasSave);
+      titleScreen.querySelector('#title-settings-btn').focus();
+    });
+    back.focus();
   }
 
   function showAiSettingsFrom(source, hasSave) {
@@ -174,6 +185,8 @@ const UI = (() => {
   function onBegin(hasSave) {
     const btn = document.getElementById('begin-btn');
     btn.disabled = true;
+    document.getElementById('title-settings-btn').disabled = true;
+    document.getElementById('trace-load-status').textContent = hasSave ? 'Returning to your story…' : 'Opening your story…';
     btn.style.opacity = '0.3';
     btn.style.animation = 'none';
 
@@ -249,12 +262,14 @@ const UI = (() => {
         '<p class="creation-text creation-delay-1">A flat above Narrow Street. One room. A window facing the basin.</p>' +
         '<p class="creation-text creation-delay-2">You came here because—</p>' +
         '<p class="creation-text creation-delay-3">It doesn\'t matter why. You\'re here now.</p>' +
-        '<button class="creation-continue-btn creation-delay-4">...</button>' +
+        '<button class="creation-continue-btn creation-delay-4" aria-label="Continue">...</button>' +
       '</div>';
 
-    panel.querySelector('.creation-continue-btn').addEventListener('click', () => {
+    const next = panel.querySelector('.creation-continue-btn');
+    next.addEventListener('click', () => {
       showTraitObjects();
     });
+    next.focus({ preventScroll: true });
   }
 
   function traitConfirmation(trait) {
@@ -1374,7 +1389,7 @@ const UI = (() => {
     // === AI / Living Conversations ===
     html += '<div class="notebook-entry settings-section">';
     html += '<p class="notebook-npc-name">Living Conversations</p>';
-    html += '<p class="journal-stat">NPCs speak with their own voice using AI. You supply the API key — it stays in your browser.</p>';
+    html += '<p class="journal-stat">Living Conversations is optional. Trace sends relevant dialogue and context to your selected provider. The key is kept in memory for this page session and sent to that provider when needed.</p>';
     if (typeof AI !== 'undefined' && AI.isEnabled()) {
       html += '<p class="settings-status settings-on">Connected</p>';
     } else {
